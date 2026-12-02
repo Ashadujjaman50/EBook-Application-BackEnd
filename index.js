@@ -6,12 +6,17 @@ const { runMigrations } = require('./db/migrate');
 const { createApp } = require('./app');
 
 async function startServer() {
-  const pool = createPool();
+  // On Prisma Compute the database and port arrive through the service
+  // declaration, never from environment variables.
+  const service = require('./service.mjs').default;
+  const { db } = service.load();
+
+  const pool = createPool(db.url);
   await runMigrations(pool);
 
   const app = createApp({ pool });
-  const port = Number(process.env.PORT || 4000);
-  const host = process.env.HOST || '0.0.0.0';
+  const port = service.port();
+  const host = '0.0.0.0';
 
   const server = app.listen(port, host, () => {
     console.log(`AKHOR Backend listening on http://${host}:${port}`);
@@ -30,7 +35,9 @@ async function startServer() {
   return { server, pool, app };
 }
 
-if (require.main === module) {
+// Start when run directly (`node index.js`) and when the built entry is
+// imported by the runtime, where `require.main` is null.
+if (require.main === module || require.main == null) {
   startServer().catch((err) => {
     console.error('Failed to start AKHOR Backend:', err.message);
     process.exit(1);

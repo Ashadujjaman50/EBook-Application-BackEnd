@@ -6,3 +6,5 @@ uploads/
 firebase-service-account.json
 *.log
 npm-debug.log*
+.prisma-composer/
+.alchemy/
