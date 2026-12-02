@@ -1,0 +1,8 @@
+node_modules
+.git
+.env
+.env.*
+uploads
+test
+*.log
+firebase-service-account.json
