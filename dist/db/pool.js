@@ -12,12 +12,17 @@ function createPool(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) {
     throw new Error('Missing required environment variable: DATABASE_URL');
   }
-  return new pg.Pool({
+  const pool = new pg.Pool({
     connectionString,
     max: 10,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 25_000,
+    keepAlive: true,
   });
+  pool.on('error', (err) => {
+    console.warn('PostgreSQL pool idle client error:', err.message);
+  });
+  return pool;
 }
 
 /**

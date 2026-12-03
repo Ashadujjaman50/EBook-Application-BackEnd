@@ -64,13 +64,17 @@ function createApp({ pool, verifyIdToken, mediaStorage, syncEvents } = {}) {
     if (err instanceof multer.MulterError) {
       return res.status(400).json({ error: 'UPLOAD_ERROR', message: err.message });
     }
-    const status = err.statusCode || 500;
+    const isDbTimeout =
+      err.code === 'ETIMEDOUT' ||
+      err.code === 'ECONNREFUSED' ||
+      /timeout exceeded when trying to connect/i.test(String(err.message || ''));
+    const status = err.statusCode || (isDbTimeout ? 503 : 500);
     if (status >= 500) {
       console.error('Unhandled backend error:', err);
     }
     return res.status(status).json({
-      error: status >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST',
-      message: status >= 500 ? 'Internal server error.' : err.message,
+      error: status === 503 ? 'DATABASE_UNAVAILABLE' : status >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST',
+      message: status === 503 ? 'Database connection unavailable, please retry.' : status >= 500 ? 'Internal server error.' : err.message,
     });
   });
 

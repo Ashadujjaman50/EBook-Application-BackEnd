@@ -6,16 +6,25 @@ const { runMigrations } = require('./db/migrate');
 const { createApp } = require('./app');
 
 async function startServer() {
-  // On Prisma Compute the database and port arrive through the service
-  // declaration, never from environment variables.
-  const service = require('./service.mjs').default;
-  const { db } = service.load();
+  let dbUrl = process.env.DATABASE_URL;
+  let port = Number(process.env.PORT || 4000);
 
-  const pool = createPool(db.url);
+  // On Prisma Compute the database and port arrive through the service declaration;
+  // fall back to .env (DATABASE_URL / PORT) when running locally with plain `npm start`.
+  try {
+    const service = require('./service.mjs').default;
+    const loaded = service.load();
+    if (loaded?.db?.url) dbUrl = loaded.db.url;
+    const svcPort = service.port();
+    if (svcPort) port = svcPort;
+  } catch (err) {
+    if (!dbUrl) throw err;
+  }
+
+  const pool = createPool(dbUrl);
   await runMigrations(pool);
 
   const app = createApp({ pool });
-  const port = service.port();
   const host = '0.0.0.0';
 
   const server = app.listen(port, host, () => {
