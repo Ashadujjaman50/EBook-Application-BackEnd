@@ -1,7 +1,49 @@
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { initializeApp, getApps, cert, applicationDefault } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
+
+function getWebSessionSecret() {
+  return process.env.WEB_SESSION_SECRET || process.env.DATABASE_URL || 'akhor-web-session-secret-v1';
+}
+
+function signWebSessionToken(user, ttlMs = 30 * 24 * 60 * 60 * 1000) {
+  const payload = {
+    uid: user.uid,
+    email: user.email || null,
+    name: user.displayName || null,
+    picture: user.photoUrl || null,
+    exp: Date.now() + ttlMs,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getWebSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `akhor_web.${encoded}.${sig}`;
+}
+
+function verifyWebSessionToken(token) {
+  if (!token || !token.startsWith('akhor_web.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, encoded, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getWebSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+  if (!payload || !payload.uid || Number(payload.exp || 0) < Date.now()) {
+    return null;
+  }
+  return payload;
+}
 
 let defaultVerifierInitialized = false;
 let defaultVerifierReady = false;
@@ -107,7 +149,8 @@ function createAuthMiddleware(options = {}) {
     }
 
     try {
-      const user = await verifyIdToken(token);
+      const webUser = verifyWebSessionToken(token);
+      const user = webUser || (await verifyIdToken(token));
       if (!user || !user.uid) {
         return res.status(401).json({
           error: 'UNAUTHORIZED',
@@ -134,4 +177,6 @@ function createAuthMiddleware(options = {}) {
 module.exports = {
   createAuthMiddleware,
   defaultVerifyIdToken,
+  signWebSessionToken,
+  verifyWebSessionToken,
 };

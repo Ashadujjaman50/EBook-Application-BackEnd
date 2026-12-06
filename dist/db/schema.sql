@@ -137,3 +137,13 @@ CREATE TABLE IF NOT EXISTS bookmarks (
 CREATE INDEX IF NOT EXISTS idx_bookmarks_user_server_updated ON bookmarks(user_id, server_updated_at);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON bookmarks(book_id);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_chapter ON bookmarks(chapter_id);
+
+CREATE TABLE IF NOT EXISTS web_qr_sessions (
+    session_id TEXT PRIMARY KEY,
+    qr_token TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    approved_uid TEXT,
+    web_token TEXT,
+    expires_at BIGINT NOT NULL,
+    created_at BIGINT NOT NULL
+);

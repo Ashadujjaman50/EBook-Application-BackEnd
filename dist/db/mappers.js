@@ -7,6 +7,7 @@ function mapUserRow(row) {
     authorDisplayName: row.author_display_name,
     lockModeEnabled: Boolean(row.lock_mode_enabled),
     hasLockPin: Boolean(row.lock_pin_hash),
+    lockPinHash: row.lock_pin_hash || null,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
