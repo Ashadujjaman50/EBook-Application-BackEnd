@@ -18,7 +18,7 @@ function initDefaultFirebaseAdmin() {
 
     const saJsonRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
     const saPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
-    const projectId = process.env.FIREBASE_PROJECT_ID;
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'akhor-51c1d';
 
     if (saJsonRaw && saJsonRaw.trim()) {
       const trimmed = saJsonRaw.trim();
