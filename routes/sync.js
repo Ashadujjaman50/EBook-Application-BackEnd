@@ -97,14 +97,33 @@ const pullQuerySchema = z.object({
   since: z.coerce.number().int().min(0).default(0),
 });
 
+function normalizeDefaultPlateUri(uri) {
+  if (!uri || typeof uri !== 'string') return uri;
+  const trimmed = uri.trim();
+  const plateMatch = trimmed.match(/(?:\/assets\/plates\/|res:\/\/drawable\/)(img_[a-z0-9_]+)(?:\.[a-z]+)?$/i);
+  if (plateMatch) {
+    return `drawable://${plateMatch[1]}`;
+  }
+  return trimmed;
+}
+
+function normalizeRichBlocks(blocks) {
+  return blocks.map((b) => {
+    if (b && b.type === 'IMAGE' && typeof b.imageUri === 'string') {
+      return { ...b, imageUri: normalizeDefaultPlateUri(b.imageUri) };
+    }
+    return b;
+  });
+}
+
 function normalizeJsonbArray(raw) {
-  if (Array.isArray(raw)) return JSON.stringify(raw);
+  if (Array.isArray(raw)) return JSON.stringify(normalizeRichBlocks(raw));
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
     if (!trimmed) return '[]';
     try {
       const parsed = JSON.parse(trimmed);
-      if (Array.isArray(parsed)) return JSON.stringify(parsed);
+      if (Array.isArray(parsed)) return JSON.stringify(normalizeRichBlocks(parsed));
       return JSON.stringify([{ type: 'PARAGRAPH', text: trimmed }]);
     } catch {
       return JSON.stringify([{ type: 'PARAGRAPH', text: raw }]);
@@ -255,7 +274,7 @@ function createSyncRouter(pool, requireAuth, syncEvents) {
                   b.bookType,
                   b.coverTemplate,
                   b.coverColorHex,
-                  b.coverImageUri ?? null,
+                  normalizeDefaultPlateUri(b.coverImageUri ?? null),
                   b.authorName,
                   b.status,
                   b.lastReadChapterId ?? null,
