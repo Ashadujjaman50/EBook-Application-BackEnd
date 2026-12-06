@@ -147,3 +147,14 @@ CREATE TABLE IF NOT EXISTS web_qr_sessions (
     expires_at BIGINT NOT NULL,
     created_at BIGINT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_devices (
+    user_id TEXT NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    device_name TEXT NOT NULL,
+    platform TEXT NOT NULL DEFAULT 'WEB',
+    last_active_at BIGINT NOT NULL,
+    revoked_at BIGINT,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (user_id, device_id)
+);

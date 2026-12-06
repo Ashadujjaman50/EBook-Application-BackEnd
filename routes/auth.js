@@ -31,6 +31,57 @@ async function ensureQrTable(pool) {
   `);
 }
 
+async function ensureDevicesTable(pool) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_devices (
+      user_id TEXT NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
+      device_id TEXT NOT NULL,
+      device_name TEXT NOT NULL,
+      platform TEXT NOT NULL DEFAULT 'WEB',
+      last_active_at BIGINT NOT NULL,
+      revoked_at BIGINT,
+      created_at BIGINT NOT NULL,
+      PRIMARY KEY (user_id, device_id)
+    )
+  `);
+}
+
+function verifyPbkdf2Pin(pin, stored) {
+  if (!pin || !stored) return false;
+  const parts = String(stored).split(':');
+  if (parts.length !== 4) return false;
+  const [prefix, iterStr, saltHex, expectedHex] = parts;
+  const iterations = Number.parseInt(iterStr, 10);
+  if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 500000) return false;
+  const digest = prefix === 'pbkdf2_sha256' ? 'sha256' : prefix === 'pbkdf2_sha1' ? 'sha1' : null;
+  if (!digest) return false;
+  const salt = Buffer.from(saltHex, 'hex');
+  const expected = Buffer.from(expectedHex, 'hex');
+  const actual = crypto.pbkdf2Sync(String(pin), salt, iterations, expected.length, digest);
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+async function registerDeviceIfPresent(pool, req, uid, now) {
+  const deviceId = String(req.headers['x-device-id'] || '').trim().slice(0, 128);
+  if (!deviceId) return;
+  const platformRaw = String(req.headers['x-device-platform'] || 'WEB').toUpperCase();
+  const platform = platformRaw === 'ANDROID' ? 'ANDROID' : 'WEB';
+  const deviceName = String(req.headers['x-device-name'] || (platform === 'ANDROID' ? 'Android App' : 'Web Browser'))
+    .trim()
+    .slice(0, 120);
+  await ensureDevicesTable(pool);
+  await pool.query(
+    `INSERT INTO user_devices (user_id, device_id, device_name, platform, last_active_at, revoked_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, NULL, $5)
+     ON CONFLICT (user_id, device_id) DO UPDATE SET
+       device_name = EXCLUDED.device_name,
+       platform = EXCLUDED.platform,
+       last_active_at = $5,
+       revoked_at = NULL`,
+    [uid, deviceId, deviceName, platform, now]
+  );
+}
+
 function createAuthRouter(pool, requireAuth) {
   const router = express.Router();
 
@@ -87,6 +138,7 @@ function createAuthRouter(pool, requireAuth) {
         };
       });
 
+      await registerDeviceIfPresent(pool, req, uid, now);
       return res.json(data);
     } catch (err) {
       return next(err);
@@ -202,6 +254,87 @@ function createAuthRouter(pool, requireAuth) {
       });
 
       return res.json({ ok: true, status: 'APPROVED' });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.get('/api/auth/devices', requireAuth, async (req, res, next) => {
+    try {
+      await ensureDevicesTable(pool);
+      const now = Date.now();
+      await registerDeviceIfPresent(pool, req, req.user.uid, now);
+      const currentDeviceId = String(req.headers['x-device-id'] || '').trim();
+      const result = await pool.query(
+        `SELECT device_id, device_name, platform, last_active_at, created_at
+         FROM user_devices
+         WHERE user_id = $1 AND revoked_at IS NULL
+         ORDER BY last_active_at DESC`,
+        [req.user.uid]
+      );
+      return res.json({
+        devices: result.rows.map((r) => ({
+          deviceId: r.device_id,
+          deviceName: r.device_name,
+          platform: r.platform,
+          lastActiveAt: Number(r.last_active_at),
+          createdAt: Number(r.created_at),
+          isCurrent: Boolean(currentDeviceId && r.device_id === currentDeviceId),
+        })),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.delete('/api/auth/devices/:deviceId', requireAuth, async (req, res, next) => {
+    try {
+      await ensureDevicesTable(pool);
+      const targetId = String(req.params.deviceId || '').trim();
+      const currentDeviceId = String(req.headers['x-device-id'] || '').trim();
+      const callerPlatform = String(req.headers['x-device-platform'] || 'WEB').toUpperCase();
+      const pin = typeof req.body?.pin === 'string' ? req.body.pin : typeof req.query.pin === 'string' ? req.query.pin : '';
+
+      if (currentDeviceId && targetId === currentDeviceId) {
+        return res.status(400).json({ error: 'CANNOT_REMOVE_CURRENT', message: 'Cannot remove the current active device.' });
+      }
+
+      const targetRes = await pool.query(
+        'SELECT * FROM user_devices WHERE user_id = $1 AND device_id = $2 AND revoked_at IS NULL',
+        [req.user.uid, targetId]
+      );
+      if (targetRes.rows.length === 0) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Device not found.' });
+      }
+      const target = targetRes.rows[0];
+
+      if (callerPlatform === 'WEB' && target.platform === 'ANDROID') {
+        return res.status(403).json({
+          error: 'FORBIDDEN_MOBILE_REMOVE',
+          message: 'Mobile devices can only be removed from the Mobile App.',
+        });
+      }
+
+      if (target.platform === 'ANDROID') {
+        const userRes = await pool.query('SELECT lock_mode_enabled, lock_pin_hash FROM users WHERE uid = $1', [
+          req.user.uid,
+        ]);
+        const userRow = userRes.rows[0];
+        if (userRow && userRow.lock_mode_enabled && userRow.lock_pin_hash) {
+          if (!verifyPbkdf2Pin(pin.trim(), userRow.lock_pin_hash)) {
+            return res.status(403).json({
+              error: 'PIN_REQUIRED',
+              message: 'Valid Lock PIN is required to remove another mobile device.',
+            });
+          }
+        }
+      }
+
+      await pool.query(
+        'UPDATE user_devices SET revoked_at = $3 WHERE user_id = $1 AND device_id = $2',
+        [req.user.uid, targetId, Date.now()]
+      );
+      return res.json({ ok: true, removedDeviceId: targetId });
     } catch (err) {
       return next(err);
     }

@@ -132,6 +132,7 @@ async function defaultVerifyIdToken(idToken) {
  */
 function createAuthMiddleware(options = {}) {
   const verifyIdToken = options.verifyIdToken || defaultVerifyIdToken;
+  const pool = options.pool || null;
 
   return async function requireAuth(req, res, next) {
     const authHeader = req.headers.authorization || '';
@@ -163,6 +164,23 @@ function createAuthMiddleware(options = {}) {
         displayName: user.name || user.displayName || null,
         photoUrl: user.picture || user.photoUrl || null,
       };
+      const deviceId = String(req.headers['x-device-id'] || '').trim();
+      if (pool && deviceId) {
+        try {
+          const rev = await pool.query(
+            'SELECT revoked_at FROM user_devices WHERE user_id = $1 AND device_id = $2',
+            [req.user.uid, deviceId]
+          );
+          if (rev.rows.length > 0 && rev.rows[0].revoked_at !== null) {
+            return res.status(401).json({
+              error: 'DEVICE_REVOKED',
+              message: 'This device has been signed out remotely.',
+            });
+          }
+        } catch {
+          // ignore if user_devices table not created yet
+        }
+      }
       return next();
     } catch (err) {
       const status = err.statusCode === 503 ? 503 : 401;

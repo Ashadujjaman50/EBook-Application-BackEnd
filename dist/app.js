@@ -28,7 +28,7 @@ function createApp({ pool, verifyIdToken, mediaStorage, syncEvents } = {}) {
   }
 
   const app = express();
-  const requireAuth = createAuthMiddleware({ verifyIdToken });
+  const requireAuth = createAuthMiddleware({ verifyIdToken, pool });
   const eventsHub = syncEvents || new SyncEventHub();
   const storage = mediaStorage || createMediaStorage();
 
