@@ -158,3 +158,12 @@ CREATE TABLE IF NOT EXISTS user_devices (
     created_at BIGINT NOT NULL,
     PRIMARY KEY (user_id, device_id)
 );
+
+CREATE TABLE IF NOT EXISTS shared_books (
+    share_token TEXT PRIMARY KEY,
+    book_id TEXT NOT NULL UNIQUE REFERENCES books(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shared_books_user ON shared_books(user_id);

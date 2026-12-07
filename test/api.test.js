@@ -403,4 +403,87 @@ describe('AKHOR Backend PostgreSQL Sync API', () => {
     assert.equal(body.status, 'ok');
     assert.equal(body.health, '/health');
   });
+
+  it('POST /api/share/:bookId and public GET /api/share/:token work end-to-end', async () => {
+    const shareBookId = `share_book_${runId}`;
+    const shareChapterId = `share_ch_${runId}`;
+    const now = Date.now();
+
+    const pushRes = await api('/api/sync/push', {
+      method: 'POST',
+      token: 'token-user-a',
+      body: {
+        books: [
+          {
+            id: shareBookId,
+            title: 'শেয়ার টেস্ট বই',
+            subtitle: 'পাবলিক রিড টেস্ট',
+            description: 'শেয়ার লিংক ভেরিফিকেশন',
+            genre: 'LITERARY_FICTION',
+            bookType: 'SHORT_STORY',
+            authorName: 'আশাদুজ্জামান',
+            status: 'IN_PROGRESS',
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        chapters: [
+          {
+            id: shareChapterId,
+            bookId: shareBookId,
+            title: 'প্রথম অধ্যায়',
+            chapterNumber: 1,
+            contentJson: [{ id: 'sb1', type: 'PARAGRAPH', text: 'হ্যালো পাবলিক রিডার' }],
+            wordCount: 3,
+            characterCount: 18,
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+      },
+    });
+    assert.equal(pushRes.status, 200);
+
+    // Unauthenticated POST rejected
+    const noAuth = await api(`/api/share/${shareBookId}`, { method: 'POST' });
+    assert.equal(noAuth.status, 401);
+
+    // User B cannot share User A's book
+    const forbidden = await api(`/api/share/${shareBookId}`, {
+      method: 'POST',
+      token: 'token-user-b',
+    });
+    assert.equal(forbidden.status, 403);
+
+    // User A creates share link
+    const created = await api(`/api/share/${shareBookId}`, {
+      method: 'POST',
+      token: 'token-user-a',
+    });
+    assert.equal(created.status, 200);
+    assert.ok(created.json.shareToken);
+
+    // Repeat call returns same token
+    const repeated = await api(`/api/share/${shareBookId}`, {
+      method: 'POST',
+      token: 'token-user-a',
+    });
+    assert.equal(repeated.status, 200);
+    assert.equal(repeated.json.shareToken, created.json.shareToken);
+
+    // Public GET works without Authorization header
+    const publicRead = await api(`/api/share/${created.json.shareToken}`);
+    assert.equal(publicRead.status, 200);
+    assert.equal(publicRead.json.book.id, shareBookId);
+    assert.equal(publicRead.json.book.title, 'শেয়ার টেস্ট বই');
+    assert.equal(publicRead.json.chapters.length, 1);
+    assert.equal(publicRead.json.chapters[0].id, shareChapterId);
+
+    // Unknown token returns 404 JSON
+    const missing = await api('/api/share/nonexistent_token_xyz');
+    assert.equal(missing.status, 404);
+    assert.equal(missing.json.error, 'NOT_FOUND');
+  });
 });
