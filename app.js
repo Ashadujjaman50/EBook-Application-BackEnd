@@ -12,6 +12,7 @@ const { createAuthRouter } = require('./routes/auth');
 const { createPreferencesRouter } = require('./routes/preferences');
 const { createSyncRouter } = require('./routes/sync');
 const { createMediaRouter } = require('./routes/media');
+const { createShareRouter } = require('./routes/share');
 
 /**
  * Create the configured AKHOR Express application with injectable dependencies.
@@ -59,6 +60,7 @@ function createApp({ pool, verifyIdToken, mediaStorage, syncEvents } = {}) {
   app.use(createPreferencesRouter(pool, requireAuth, eventsHub));
   app.use(createSyncRouter(pool, requireAuth, eventsHub));
   app.use(createMediaRouter(pool, requireAuth, storage, eventsHub));
+  app.use(createShareRouter(pool, requireAuth));
 
   app.use((err, _req, res, _next) => {
     if (err instanceof multer.MulterError) {
